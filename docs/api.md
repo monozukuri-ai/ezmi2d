@@ -154,8 +154,8 @@ Every entity derives from the frozen `MiEntity` data model and retains `id`, `mi
 |---|---|---|
 | `P` | `Point` | `location` |
 | `LIN` | `Line` | resolved start/end point IDs and coordinates |
-| `ARC` | `Arc` | resolved center/start/end, radius, normalized angles, raw `orientation`, `ccw` |
-| `FIL` | `Fillet` | verified arc-compatible fillet geometry |
+| `ARC` | `Arc` | resolved center/start/end, radius, normalized angles, raw `orientation`, `ccw`; typed for any number of attached properties |
+| `FIL` | `Fillet` | arc-compatible fillet geometry, read with the same layout as `ARC` |
 | `BSPL` | `BSpline` | order/degree, presence-aware flags/weights, controls, knots, samples, `evaluate()` |
 | `CIR` | `Circle` | resolved center/circumference and radius |
 | `TEX` | `Text` | 3x3 transform, origin, rotation, width factor, mirror, alignment, fonts, multiline content |

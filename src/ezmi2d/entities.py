@@ -442,7 +442,7 @@ class Arc(GraphicEntity):
 
 @dataclass(frozen=True, slots=True)
 class Fillet(Arc):
-    """Legacy FIL geometry, verified as an arc against the paired DXF corpus."""
+    """FIL geometry, which shares the ARC layout (checked against the paired DXF corpus)."""
 
     KIND: ClassVar[str] = "FIL"
 

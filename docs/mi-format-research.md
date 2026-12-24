@@ -207,6 +207,7 @@ Phase 4 時点では、実製品データの圧縮入力と展開結果につい
 Phase 5 では、正式な field 名が得られていない部分を raw bytes のまま残しつつ、実コーパスで境界を検証できたレコードを typed model へ昇格した。
 
 - legacy `FIL` 353 件は `ARC` と同じ中心・始点・終点・向きの layout として解釈し、対応 DXF の追加 `ARC` 353 件と multiset が全件一致した。
+- `ARC` / `FIL` の末尾 4 field(中心・始点・終点の `P`、向き)の前は、`LIN` / `CIR` と同じ graphic header である。legacy は color・linetype・lineweight・property 数・property pointer 列、modern は lineweight と property 数の間に値が 1 個入る。したがって末尾の組は、legacy で property 1 個・modern で 0 個のとき field 7 から始まり、property が 1 個増えるごとに 1 field 後ろへずれる(公開 corpus の modern `ARC` は全件 property 6 個で field 13 から)。decoder は property 数にかかわらず、property 列が末尾の組の直前で終わる record を typed にする。field 13 より前から始まるのに header として読めない record(property 数と列の長さが合わない、legacy と modern の両方に読める)は推測せず untyped のまま残す。向きは今のところ `0` だけを反時計回りとして扱う。
 - `BSPL` は entity ID 後の可変 prefix を走査し、order、2 個の未命名 definition value、parameter maximum、始点・終点、control point IDs、knot vector、補間 sample の自己整合する唯一の layout を選ぶ。legacy 6 件と MI 3.40 の 88 件すべてで layout は一意だった。
 - legacy `BSPL` の保存 sample 36 点は De Boor 評価と最大約 `6.4e-14` で一致し、対応 DXF の `POLYLINE` 全頂点も最大約 `1.5e-13` で曲線上に一致した。
 - section 72 の `DANG` / `DCHMF` / `DDIA` / `DRAD` / `DSGL` は可変 property prefix を基準に、参照 geometry、参照点、text position、measurement、formatted text、DDA/DTF style、DTV pointer を復元した。46 件すべてで geometry と point pointer が解決した。残る位置依存 field は `values` と元 `RawRecord` で保持する。

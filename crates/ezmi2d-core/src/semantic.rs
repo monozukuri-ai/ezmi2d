@@ -1886,20 +1886,22 @@ fn parse_line(fields: &[&[u8]], entity: EntityHeader) -> Result<SemanticEntity, 
     }))
 }
 
+/// First field at which an ARC terminal tuple is accepted without a matching graphic header.
+const ARC_UNCHECKED_PREFIX_START: usize = 13;
+
 fn parse_arc(fields: &[&[u8]], entity: EntityHeader) -> Result<SemanticEntity, String> {
     require_fields(fields, 11, "ARC")?;
     let terminal_start = fields.len() - 4;
-    if terminal_start != 7 && terminal_start < 13 {
-        return Err(format!(
-            "ARC terminal layout starts at field {terminal_start}; expected legacy field 7 or a modern variable prefix"
-        ));
-    }
-    let graphic = if terminal_start == 7 {
-        Some(parse_graphic_header(
-            fields,
-            entity.clone(),
-            terminal_start,
-        )?)
+    let graphic = if terminal_start < ARC_UNCHECKED_PREFIX_START {
+        // The property list of the graphic header ends where the terminal tuple starts, as it
+        // does in LIN and CIR records: a legacy record with one property and a modern record
+        // with none start the tuple at field 7, and each further property moves it by one
+        // field. A short prefix that is not such a header leaves the record untyped.
+        Some(
+            parse_graphic_header(fields, entity.clone(), terminal_start).map_err(|reason| {
+                format!("ARC terminal layout starts at field {terminal_start}, but {reason}")
+            })?,
+        )
     } else {
         // The terminal point/orientation tuple is independently verified for
         // variable-prefix ARC records. Keep that geometry typed even when the

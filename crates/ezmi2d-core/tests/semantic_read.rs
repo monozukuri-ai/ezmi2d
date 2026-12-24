@@ -343,6 +343,116 @@ fn decodes_modern_variable_prefix_arc_from_terminal_point_fields() {
     assert!(arc.end.is_some());
 }
 
+const LEGACY_ARC: &[u8] = b"ARC\n11\n3\n0\n1\n1\n2\n6\n7\n8\n0\n|~";
+
+#[test]
+fn decodes_arcs_whose_header_lists_any_number_of_properties() {
+    // geometry.mi writes the legacy header with one property, which starts the terminal
+    // center/start/end/orientation tuple at field 7. Every further property moves it by one.
+    let cases: [(&[u8], usize, &[u64], bool); 5] = [
+        (b"ARC\n11\n3\n0\n1\n0\n1\n2\n6\n7\n8\n0\n|~", 8, &[2], true),
+        (
+            b"ARC\n11\n3\n0\n1\n0\n2\n2\n1\n6\n7\n8\n0\n|~",
+            9,
+            &[2, 1],
+            true,
+        ),
+        (
+            b"ARC\n11\n3\n0\n1\n0\n3\n2\n0\n1\n6\n7\n8\n0\n|~",
+            10,
+            &[2, 1],
+            true,
+        ),
+        (
+            b"ARC\n11\n3\n0\n1\n0\n5\n2\n1\n2\n1\n2\n6\n7\n8\n0\n|~",
+            12,
+            &[2, 1, 2, 1, 2],
+            true,
+        ),
+        (
+            b"ARC\n11\n3\n0\n1\n2\n2\n1\n6\n7\n8\n0\n|~",
+            8,
+            &[2, 1],
+            false,
+        ),
+    ];
+    for (record, terminal_start, property_ids, modern) in cases {
+        let data = replace_once(GEOMETRY_MI, LEGACY_ARC, record);
+        let document = read(&data, ScanOptions::default()).unwrap();
+
+        let SemanticEntity::Arc(arc) = document.entity(11).unwrap() else {
+            panic!("entity 11 is not an arc when the tuple starts at field {terminal_start}")
+        };
+        assert_eq!(arc.prefix_values.len(), terminal_start - 2);
+        assert_eq!((arc.center_id, arc.start_id, arc.end_id), (6, 7, 8));
+        assert_eq!(arc.ccw(), Some(true));
+        assert_eq!(arc.radius(), Some(5.0));
+        let graphic = arc
+            .graphic
+            .as_ref()
+            .expect("the prefix is a graphic header");
+        assert_eq!(graphic.property_ids, property_ids);
+        assert_eq!((graphic.color, graphic.linetype), (3, 0));
+        // The modern header has one more value before the property count.
+        assert_eq!(graphic.visibility_value.is_some(), modern);
+        assert_eq!(graphic.display_values.is_some(), !modern);
+        assert!(!document
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "MI_INVALID_ENTITY_RECORD"));
+    }
+}
+
+#[test]
+fn decodes_fillets_whose_header_lists_several_properties() {
+    let fillet = b"FIL\n11\n3\n0\n1\n0\n2\n2\n1\n6\n7\n8\n0\n|~";
+    let data = replace_once(GEOMETRY_MI, LEGACY_ARC, fillet);
+
+    let document = read(&data, ScanOptions::default()).unwrap();
+
+    let SemanticEntity::Fillet(fillet) = document.entity(11).unwrap() else {
+        panic!("entity 11 is not a fillet")
+    };
+    assert_eq!(
+        (fillet.center_id, fillet.start_id, fillet.end_id),
+        (6, 7, 8)
+    );
+    assert_eq!(fillet.ccw(), Some(true));
+    assert_eq!(fillet.graphic.as_ref().unwrap().property_ids, [2, 1]);
+}
+
+#[test]
+fn leaves_an_arc_untyped_when_a_short_prefix_is_not_a_graphic_header() {
+    // Two properties are announced, one is written: the list does not end at the tuple.
+    let short_list = b"ARC\n11\n3\n0\n1\n0\n2\n2\n6\n7\n8\n0\n|~";
+    // Field 5 announces two properties as the legacy header does, and field 6 announces one
+    // as the modern header does. Both end at the tuple, so neither is chosen.
+    let either_header = b"ARC\n11\n3\n0\n1\n2\n1\n2\n6\n7\n8\n0\n|~";
+    for (record, reason) in [
+        (
+            &short_list[..],
+            "ARC terminal layout starts at field 8, but graphic property list does not end at \
+             content field 8",
+        ),
+        (
+            &either_header[..],
+            "ARC terminal layout starts at field 8, but graphic header matches both legacy and \
+             modern layouts",
+        ),
+    ] {
+        let data = replace_once(GEOMETRY_MI, LEGACY_ARC, record);
+        let document = read(&data, ScanOptions::default()).unwrap();
+
+        assert!(matches!(
+            document.entity(11),
+            Some(SemanticEntity::Unsupported(_))
+        ));
+        assert!(document.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "MI_INVALID_ENTITY_RECORD" && diagnostic.message.ends_with(reason)
+        }));
+    }
+}
+
 fn replace_once(input: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
     let offset = input
         .windows(old.len())

@@ -119,7 +119,8 @@ pub struct LineEntity {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArcEntity {
     pub entity: EntityHeader,
-    /// Present for the verified legacy layout. Modern layouts retain their prefix verbatim.
+    /// Present when the prefix is a graphic header whose property list ends at the terminal
+    /// tuple. A longer prefix of another shape is retained verbatim only.
     pub graphic: Option<GraphicHeader>,
     /// Fields between the entity ID and the terminal center/start/end/orientation fields.
     pub prefix_values: Vec<Vec<u8>>,

@@ -205,6 +205,81 @@ def test_invalid_known_record_is_retained_as_unsupported() -> None:
     assert "MI_REFERENCE_TYPE_MISMATCH" in codes
 
 
+LEGACY_ARC = b"ARC\n11\n3\n0\n1\n1\n2\n6\n7\n8\n0\n|~"
+
+
+@pytest.mark.parametrize(
+    ("record", "property_ids"),
+    [
+        # Modern header: one more value, then the property count and that many pointers.
+        (b"ARC\n11\n3\n0\n1\n0\n1\n2\n6\n7\n8\n0\n|~", (2,)),
+        (b"ARC\n11\n3\n0\n1\n0\n2\n2\n1\n6\n7\n8\n0\n|~", (2, 1)),
+        (b"ARC\n11\n3\n0\n1\n0\n3\n2\n0\n1\n6\n7\n8\n0\n|~", (2, 1)),
+        (b"ARC\n11\n3\n0\n1\n0\n5\n2\n1\n2\n1\n2\n6\n7\n8\n0\n|~", (2, 1, 2, 1, 2)),
+        # Legacy header with two properties.
+        (b"ARC\n11\n3\n0\n1\n2\n2\n1\n6\n7\n8\n0\n|~", (2, 1)),
+        (b"FIL\n11\n3\n0\n1\n0\n2\n2\n1\n6\n7\n8\n0\n|~", (2, 1)),
+    ],
+)
+def test_arcs_and_fillets_are_typed_for_any_number_of_properties(
+    record: bytes, property_ids: tuple[int, ...]
+) -> None:
+    data = FIXTURE.read_bytes()
+    assert data.count(LEGACY_ARC) == 1
+
+    document = ezmi2d.read(data.replace(LEGACY_ARC, record))
+
+    arc = document.get(11)
+    assert isinstance(arc, ezmi2d.Fillet if record.startswith(b"FIL") else ezmi2d.Arc)
+    assert arc.property_ids == property_ids
+    assert arc.layers == ("1",)
+    assert (arc.center_id, arc.start_id, arc.end_id) == (6, 7, 8)
+    assert arc.ccw is True
+    assert arc.radius == pytest.approx(5.0)
+    assert arc.start_angle == pytest.approx(0.0)
+    assert arc.end_angle == pytest.approx(math.pi / 2.0)
+    assert arc in document.top_part.entities
+    assert "MI_INVALID_ENTITY_RECORD" not in {
+        diagnostic.code for diagnostic in document.diagnostics
+    }
+
+
+@pytest.mark.parametrize(
+    ("record", "reason"),
+    [
+        # Two properties are announced and one is written.
+        (
+            b"ARC\n11\n3\n0\n1\n0\n2\n2\n6\n7\n8\n0\n|~",
+            "graphic property list does not end at content field 8",
+        ),
+        # Both headers end their property list at the terminal fields.
+        (
+            b"ARC\n11\n3\n0\n1\n2\n1\n2\n6\n7\n8\n0\n|~",
+            "graphic header matches both legacy and modern layouts",
+        ),
+    ],
+)
+def test_arc_with_a_short_prefix_that_is_not_a_header_stays_unsupported(
+    record: bytes, reason: str
+) -> None:
+    data = FIXTURE.read_bytes()
+
+    document = ezmi2d.read(data.replace(LEGACY_ARC, record))
+
+    entity = document.get(11)
+    assert isinstance(entity, ezmi2d.UnsupportedEntity)
+    assert entity.mi_type == "ARC"
+    assert document.query("ARC") == ()
+    messages = [
+        diagnostic.message
+        for diagnostic in document.diagnostics
+        if diagnostic.code == "MI_INVALID_ENTITY_RECORD"
+    ]
+    assert messages == [
+        f"ARC entity 11 cannot be decoded: ARC terminal layout starts at field 8, but {reason}"
+    ]
+
+
 def test_readfile_alias_and_limits_match_the_raw_scanner() -> None:
     assert ezmi2d.readfile(FIXTURE).entitydb.keys() == ezmi2d.read(FIXTURE).entitydb.keys()
     with pytest.raises(ezmi2d.MiLimitError, match="record count"):
